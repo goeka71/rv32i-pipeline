@@ -8,16 +8,8 @@
     3. regfile.v에서 _24_20, _19_15의 레지스터값 READ
         - 결과적으로 32비트 값 rn1(_19_15), rn2(_24_20) 만들어짐
     4. ImmSrc에 따라 적절한 imm 값이 골라짐
-    5. ALUSrc Src에 따라 rn2 vs. imm 중 적절한 값이 골라짐
+    5. ALUSrcB Src에 따라 rn2 vs. imm 중 적절한 값이 골라짐
     6. ALUOp에 따라 alu.v에서 적절한 연산이 이루어짐
-*/
-
-/*
-    R타입 -> ADDI -> LW -> SW -> BEQ + BNE 순서로 구현
-    1. R타입 
-        - RegWrite = 1 : 결과값을 레지스터 rd에 WRITE
-        - ImmSrc = 00 : imm 값이 0(선택 X)
-        - ALUSrc = 0 : imm vs rn2에서 rn2 선택
 */
 
 module cpu(
@@ -33,13 +25,15 @@ module cpu(
     wire [2:0] funct3;
     wire [4:0] _24_20, _19_15, _11_7;
     wire [6:0] _31_25; // 이게 funct7 역할도 함. 
+    wire [19:0] _31_12;
     
     // 제어신호
-    wire RegWrite, ALUSrc, MemWrite, MemToReg;
-    wire [1:0] ImmSrc, ALUOp, Branch;
+    wire RegWrite, ALUSrcB, MemWrite;
+    wire [1:0] ALUSrcA, ALUOp, Branch, Jump, ResultSrc;
+    wire [2:0] ImmSrc;
 
     // 32비트 : 레지스터 값 & imm
-    wire [31:0] rn1, rn2, imm_i, imm_s, imm_b, offset;
+    wire [31:0] rn1, rn2, imm_i, imm_s, imm_b, imm_u, imm_j, offset;
 
     wire [31:0] alu_res;
     wire zero;
@@ -47,9 +41,9 @@ module cpu(
     wire [31:0] load_data;
 
     wire branch0, branch1;
-    wire PCSrc;
+    wire [1:0] PCSrc;
 
-    assign next_pc = PCSrc ? pc + offset : pc + 4;
+    assign next_pc = (PCSrc == 2'b00) ? (pc + 4) : ((PCSrc == 2'b01) ? (pc + offset) : ({alu_res[31:1], 1'b0}));
 
     pc u_pc(.clk(clk), .reset(reset), .next_pc(next_pc), .pc(pc)); // posedge마다 pc <= next_pc(=pc+4)가 작동 (branch의 경우 예외)
     imem u_imem(.pc(pc), .imem_o(instr)); // pc값에 맞는 imem 내 명령어가 instr에 들어감
@@ -61,33 +55,38 @@ module cpu(
     assign _19_15 = instr[19:15];
     assign _24_20 = instr[24:20];
     assign _31_25 = instr[31:25];
+    assign _31_12 = instr[31:12];
 
     // 분할 결과 통해 제어신호 도출
-    control u_control(opcode, _31_25, funct3, RegWrite, ImmSrc, ALUSrc, ALUOp, Branch, MemWrite, MemToReg);
+    control u_control(opcode, _31_25, funct3, RegWrite, ImmSrc, ALUSrcA, ALUSrcB, ALUOp, Branch, MemWrite, ResultSrc, Jump);
 
     // 분할 결과 통해 imm 값들 도출
-    immGen u_immGen(._31_25(_31_25), ._24_20(_24_20), ._11_7(_11_7), 
-                    .imm_i(imm_i), .imm_s(imm_s), .imm_b(imm_b));
-    // ImmSrc = 00 -> offset = 0, 01 -> imm_i, 10 -> imm_s, 11 -> imm_b
-    assign offset = (ImmSrc == 2'b00) ? 32'b0 : 
-                    ((ImmSrc == 2'b01) ? imm_i : 
-                    ((ImmSrc == 2'b10) ? imm_s :
-                                        imm_b));
+    immGen u_immGen(._31_25(_31_25), ._24_20(_24_20), ._11_7(_11_7), ._31_12(_31_12),
+                    .imm_i(imm_i), .imm_s(imm_s), .imm_b(imm_b), .imm_u(imm_u), .imm_j(imm_j));
+    // ImmSrc = 000 -> offset = 0, 001 -> imm_i, 010 -> imm_s, 011 -> imm_b, 100 -> imm_u, 101 : imm_j
+    assign offset = (ImmSrc == 3'b101) ? imm_j : 
+                    ((ImmSrc == 3'b001) ? imm_i : 
+                    ((ImmSrc == 3'b010) ? imm_s :
+                    ((ImmSrc == 3'b011) ? imm_b :
+                    ((ImmSrc == 3'b100) ? imm_u : 
+                                        32'b0))));
 
     // RegWrite = 1이면 레지스터 rd에 write_data WRITE.
-        // MemToReg = 1 : dmem에서 READ한 값(read_data)을 레지스터 rd에 WRITE
-        // MemToReg = 0 : alu_res를 레지스터 rd에 WRITE 
+        // ResultSrc = 01 : dmem에서 READ한 값(read_data)을 레지스터 rd에 WRITE
+        // ResultSrc = 00 : alu_res를 레지스터 rd에 WRITE 
+        // ResultSrc = 10 : next_pc 값
     // 항상 레지스터 rs1 값 rn1에, rs2 값 rn2에 READ.
-    regfile u_regfile(.rs1(_19_15), .rs2(_24_20), .rd(_11_7), .write_data(MemToReg ? load_data : alu_res), 
+    regfile u_regfile(.rs1(_19_15), .rs2(_24_20), .rd(_11_7), .write_data((ResultSrc == 2'b00) ? alu_res : ((ResultSrc == 2'b01) ? load_data : pc+4)), 
                         .clk(clk), .RegWrite(RegWrite), 
                         .rn1(rn1), .rn2(rn2));
 
-    // ALUSrc = 0 -> rn2, 1 -> offset
-    alu u_alu(.i1(rn1), .i2(ALUSrc ? offset : rn2), .ALUOp(ALUOp), .AluRes(alu_res), .zero(zero));
+    // ALUSrcA = 00 -> 0, 01 -> rn1, 11 -> pc
+    // ALUSrcB = 0 -> rn2, 1 -> offset
+    alu u_alu(.i1((ALUSrcA == 2'b00) ? 32'b0 : ((ALUSrcA == 2'b11) ? pc : rn1)), .i2(ALUSrcB ? offset : rn2), .ALUOp(ALUOp), .AluRes(alu_res), .zero(zero));
 
     assign branch0 = Branch[0]; // beq or bne
     assign branch1 = Branch[1];  // branch or not
-    assign PCSrc = (branch0 ^ zero) && branch1; // zero에 결과에 따라 PCSrc 저장
+    assign PCSrc = {Jump[1], ((branch0 ^ zero) && branch1) || Jump[0]};
 
     // MemWrite = 1이면 주소 addr에 write_data WRITE.
     // 항상 주소 addr의 값을 read_data에 READ. 

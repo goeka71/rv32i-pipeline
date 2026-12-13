@@ -35,7 +35,7 @@ module cpu_tb;
     initial begin
         @(negedge reset);
         repeat (10000) @(posedge clk);
-        $display("TIMEOUT");
+        $display("TIMEOUT pc = 0x%h", pc);
         $finish;
     end
 endmodule
