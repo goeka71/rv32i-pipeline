@@ -29,8 +29,9 @@ module cpu(
     
     // 제어신호
     wire RegWrite, ALUSrcB, MemWrite;
-    wire [1:0] ALUSrcA, ALUOp, Branch, Jump, ResultSrc;
+    wire [1:0] ALUSrcA, Branch, Jump, ResultSrc;
     wire [2:0] ImmSrc;
+    wire [3:0] ALUOp;
 
     // 32비트 : 레지스터 값 & imm
     wire [31:0] rn1, rn2, imm_i, imm_s, imm_b, imm_u, imm_j, offset;
