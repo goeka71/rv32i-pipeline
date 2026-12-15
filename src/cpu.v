@@ -28,8 +28,8 @@ module cpu(
     wire [19:0] _31_12;
     
     // 제어신호
-    wire RegWrite, ALUSrcB, MemWrite;
-    wire [1:0] ALUSrcA, Branch, Jump, ResultSrc;
+    wire RegWrite, ALUSrcB, MemWrite, Branch;
+    wire [1:0] ALUSrcA, Jump, ResultSrc;
     wire [2:0] ImmSrc;
     wire [3:0] ALUOp;
 
@@ -41,7 +41,7 @@ module cpu(
 
     wire [31:0] load_data;
 
-    wire branch0, branch1;
+    wire BranchCond;
     wire [1:0] PCSrc;
 
     assign next_pc = (PCSrc == 2'b00) ? (pc + 4) : ((PCSrc == 2'b01) ? (pc + offset) : ({alu_res[31:1], 1'b0}));
@@ -85,9 +85,8 @@ module cpu(
     // ALUSrcB = 0 -> rn2, 1 -> offset
     alu u_alu(.i1((ALUSrcA == 2'b00) ? 32'b0 : ((ALUSrcA == 2'b11) ? pc : rn1)), .i2(ALUSrcB ? offset : rn2), .ALUOp(ALUOp), .AluRes(alu_res), .zero(zero));
 
-    assign branch0 = Branch[0]; // beq or bne
-    assign branch1 = Branch[1];  // branch or not
-    assign PCSrc = {Jump[1], ((branch0 ^ zero) && branch1) || Jump[0]};
+    assign BranchCond = (funct3[2] ? alu_res : zero) ^ funct3[0];
+    assign PCSrc = {Jump[1], (BranchCond && Branch) || Jump[0]};
 
     // MemWrite = 1이면 주소 addr에 write_data WRITE.
     // 항상 주소 addr의 값을 read_data에 READ. 

@@ -3,8 +3,8 @@ module control(opcode, funct7, funct3, RegWrite, ImmSrc, ALUSrcA, ALUSrcB, ALUOp
     input [2:0] funct3;
     output reg [2:0] ImmSrc;
     output reg [3:0] ALUOp;
-    output reg RegWrite, ALUSrcB, MemWrite;
-    output reg [1:0] ALUSrcA, Branch, Jump, ResultSrc;
+    output reg RegWrite, ALUSrcB, MemWrite, Branch;
+    output reg [1:0] ALUSrcA, Jump, ResultSrc;
 
     always@(*)
     begin
@@ -13,7 +13,7 @@ module control(opcode, funct7, funct3, RegWrite, ImmSrc, ALUSrcA, ALUSrcB, ALUOp
         ALUSrcA = 2'b01;
         ALUSrcB = 0;
         ALUOp = 4'b0000;
-        Branch = 2'b00;
+        Branch = 0;
         MemWrite = 0;
         ResultSrc = 0;
         Jump = 2'b00;
@@ -69,12 +69,13 @@ module control(opcode, funct7, funct3, RegWrite, ImmSrc, ALUSrcA, ALUSrcB, ALUOp
                 MemWrite = 1;
             end
 
-            7'b1100011 : begin// B-Type
+            7'b1100011 : begin // B-Type
                 RegWrite = 0;
                 ImmSrc = 3'b011;
-                ALUOp = 4'b0001;
-                if (funct3 == 3'b000) Branch = 2'b10; // BEQ
-                else Branch = 2'b11; // BNE
+                Branch = 1;
+                if (funct3[2] == 0) ALUOp = 4'b0001; // BEQ, BNE
+                else if (funct3[1]) ALUOp = 4'b0100; // BLTU, BGEU
+                else ALUOp = 4'b0011; // BLT, BGE
             end
 
             7'b0110111 : begin // LUI
